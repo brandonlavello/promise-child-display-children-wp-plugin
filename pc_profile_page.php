@@ -15,12 +15,13 @@ function get_child_details($child_id) {
 
 // Build all HTML to Display Child
 function build_child_HTML($child) {
-  
-  $output_string = "";
-  // open buffer to store output
-  // all echo output goes through buffer
+  ob_start();
 
-  // H1 Header
+  if ($child->is_unavailable()) {
+    echo '<p>This profile is unavailable right now. Please try again later.</p>';
+    return ob_get_clean();
+  }
+
   ?>
   <br><br><br><br>
   </p>
@@ -28,7 +29,7 @@ function build_child_HTML($child) {
     //check if child is random generated - AKA Null child 
     if ($child->get_flag()){
       echo "<h2>Oops! The child you are looking for cannot be found.</h2>";
-      echo "<h4>But this child cannot afford to be forgetten.</h4>";
+      echo "<h4>But this child cannot afford to be forgotten.</h4>";
       echo "<h4>Consider sponsoring this child.</h4><br><br>";
     }
   ?>
@@ -72,16 +73,7 @@ function build_child_HTML($child) {
 </div>
 
   <?php
-
-  // get all buffered output, store it to string
-  ob_start();
-  $output_string = ob_get_contents();
-
-  // clean buffer
-  ob_end_clean();
-
-  // return output
-  return $output_string;
+  return ob_get_clean();
 
 } // end Build child HTML
 ?>

@@ -5,7 +5,7 @@
     Description: Plugin to display all PC Children in need of sponsors of front end of site.
     *            In addition, displays a detailed profile card of child.
     *            Plugin loads data from a GraphQL API with AJAX pagination.
-    * Version: 2.0
+    * Version: 2.1
     * Author URI:
     * Author: Brandon Lavello
     * Author URI: https://brandonlavello.com/
@@ -41,7 +41,9 @@ add_shortcode('pc_display_all_children', 'pc_display_all_children_init');
 // All Enqueue scripts and styles
 //----------------------------------------
 function pc_v2_plugin_enqueue_scripts() {
-    wp_enqueue_script('graphql-api-plugin', plugin_dir_url(__FILE__) . 'js/graphql-api-plugin.js', array('jquery'), 'null', true);
+    $script_path = plugin_dir_path(__FILE__) . 'js/graphql-api-plugin.js';
+    $script_version = file_exists($script_path) ? filemtime($script_path) : '2.1';
+    wp_enqueue_script('graphql-api-plugin', plugin_dir_url(__FILE__) . 'js/graphql-api-plugin.js', array('jquery'), $script_version, true);
     wp_localize_script('graphql-api-plugin', 'graphql_api_ajax', array('ajax_url' => admin_url('admin-ajax.php')));
 }
 
@@ -62,10 +64,11 @@ function pc_admin_page(){
       <h2>Copy the shortcodes, and paste on the page.</h2>
       <br />
       <h2>Display All Children</h2>
-      <input onclick="this.focus();this.select()" size="50" type="text" value="pc_display_all_children" readonly/>
+      <input onclick="this.focus();this.select()" size="50" type="text" value="[pc_display_all_children]" readonly/>
+      <p>Add <code>?country=haiti</code> to that page URL to open one country. Capitalization does not matter. If the value is not in the dropdown, the page shows all children.</p>
       <br />   
       <h2>Display Child Profile</h2>
-      <input onclick="this.focus();this.select()" size="50" type="text" value="pc_display_child_profile" readonly/>
+      <input onclick="this.focus();this.select()" size="50" type="text" value="[pc_display_child_profile]" readonly/>
   <?php
 } //end pc admin page
 
@@ -76,12 +79,11 @@ function pc_admin_page(){
 // PC Display Child Profile Card function
 function pc_display_child_profile_init($atts) {
   # get child_id from URL parameter -- Sanitize and assign to child_id
-  $child_id = ( isset( $_GET['child_id'] ) ) ? sanitize_text_field( $_GET['child_id'] ) : '0';
+  $child_id = ( isset( $_GET['child_id'] ) ) ? sanitize_text_field( wp_unslash( $_GET['child_id'] ) ) : '0';
   # get child
   $child = get_child_details($child_id);
-  
-  $HTML_string = build_child_HTML($child);
-  echo $HTML_string;
+
+  return build_child_HTML($child);
 }
 
 
@@ -91,22 +93,18 @@ function pc_display_child_profile_init($atts) {
 
 // First time page loads
 function pc_display_all_children_init(){
-  echo "<h1>Promise Child Children</h1>";
-  
   //First time we are here, so it set page to 1
   $page = 1;
-  $country = "All";
   $countries = get_country_list();
+  $country = pc_resolve_requested_country($countries);
   $child_obj_array = get_all_children($page,$country);
-  
-  ob_start();
-  
-  // Create div to write and re-write children into
-  echo '  <div id="graphql-api-container">';
 
-  build_children_HTML($child_obj_array,$page,$countries);
-  
-  echo '  </div>';
+  ob_start();
+
+  echo '<h1>Promise Child Children</h1>';
+  echo '<div id="graphql-api-container">';
+  build_children_HTML($child_obj_array,$page,$countries,$country);
+  echo '</div>';
 
   return ob_get_clean();
 }
@@ -116,16 +114,13 @@ function graphql_api_ajax_pagination() {
 
   if (isset($_POST['page'])) {
       $page = intval($_POST['page']);
-      $country = sanitize_text_field($_POST['country']); // Get the selected country from the AJAX request
       $countries = get_country_list();
+      $country = pc_resolve_requested_country($countries);
       $child_obj_array = get_all_children($page,$country);
-      // echo $country;
-      
-      //TODO
       
       ob_start();
       
-      build_children_HTML($child_obj_array,$page,$countries);
+      build_children_HTML($child_obj_array,$page,$countries,$country);
 
       $output = ob_get_clean();
       echo $output;

@@ -18,11 +18,12 @@ class Pc_child {
   private $grade;
   private $caretaker;
   private $school_status;
-  private $religious_beleifs;
-  private $health_status;
+  private $religious_beliefs;
+  private $health_issues;
   private $interests;
   private $prayer_requests;
-  private $flag;  // flag for random generated child -- set by null child response
+  private $flag = false;  // flag for random generated child -- set by null child response
+  private $unavailable = false;
 
 
   // Constructor - Initialize child, request data from API to set variables
@@ -93,7 +94,10 @@ class Pc_child {
   }  
   public function get_flag() {
     return ($this->flag);
-  }  
+  }
+  public function is_unavailable() {
+    return ($this->unavailable);
+  }
 
   // Get random childId
   public function get_random_childID() {
@@ -109,16 +113,24 @@ class Pc_child {
 
     $api = new Pc_API_Request('https://graphql.promisechild.org/graphql/');
     $response = $api->get_data($query_type,$query_where,$query_order,$query_response_attributes);
-  
-    $child_array = array();
-
-    //Process each child, store in Pc_child obj variable
-    foreach ($response['data']['children'] as $child) {
-      array_push($child_array,$child["childId"]);
+    $children = pc_response_records($response, 'children');
+    if ($children === null) {
+      return null;
     }
 
-    // return random child id from child array
-    return $child_array[rand($min,count($child_array))];
+    $child_array = array();
+
+    foreach ($children as $child) {
+      if (is_array($child) && isset($child['childId'])) {
+        $child_array[] = $child['childId'];
+      }
+    }
+
+    if (count($child_array) === 0) {
+      return null;
+    }
+
+    return $child_array[wp_rand(0, count($child_array) - 1)];
   }
 
 
@@ -185,23 +197,42 @@ class Pc_child {
 
     $api = new Pc_API_Request('https://graphql.promisechild.org/graphql/');
     $response = $api->get_data($query_type,$query_where,$query_order,$query_response_attributes);
+    $records = pc_response_records($response, 'children');
 
-    $extracted_child = $response['data']['children'][0];
-    
+    if ($records === null) {
+      $this->unavailable = true;
+      $this->set_flag(false);
+      return;
+    }
+
+    $extracted_child = (isset($records[0]) && is_array($records[0])) ? $records[0] : null;
+
     //if child is null, choose random child from front page and display
     if (is_null($extracted_child)){
-      //get random child number
       $random_id = $this->get_random_childID();
+      if ($random_id === null) {
+        $this->unavailable = true;
+        $this->set_flag(false);
+        return;
+      }
       $query_where = [
         'childId' => '{eq:' . $random_id . '}',
       ];
       $api = new Pc_API_Request('https://graphql.promisechild.org/graphql/');
       $response = $api->get_data($query_type,$query_where,$query_order,$query_response_attributes);
-      $extracted_child = $response['data']['children'][0];
+      $retry_records = pc_response_records($response, 'children');
+      $extracted_child = (is_array($retry_records) && isset($retry_records[0]) && is_array($retry_records[0])) ? $retry_records[0] : null;
+      if (is_null($extracted_child)) {
+        $this->unavailable = true;
+        $this->set_flag(false);
+        return;
+      }
       $this->set_flag(True);
     } else {
       $this->set_flag(False);
     }
+
+    $this->unavailable = false;
 
     // Set object variables to values Requested from PC API
     //websiteStatus

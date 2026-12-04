@@ -32,11 +32,18 @@ function get_all_children($page,$country) {
 
   $api = new Pc_API_Request('https://graphql.promisechild.org/graphql/');
   $response = $api->get_data($query_type,$query_where,$query_order,$query_response_attributes);
-  
+  $children = pc_response_records($response, 'children');
+  if ($children === null) {
+    return null;
+  }
+
   $child_obj_array = array();
   
   //Process each child, store in Pc_child obj variable
-  foreach ($response['data']['children'] as $child) {
+  foreach ($children as $child) {
+    if (!is_array($child) || !isset($child['childId'])) {
+      continue;
+    }
     $child_obj = new Pc_child($child["childId"]);
     $child_obj_array[$child["childId"]] = $child_obj;
 
@@ -72,8 +79,38 @@ function get_all_children($page,$country) {
 
 
 
-function build_children_HTML($child_obj_array,$page,$countries) {
-  $selected_country = isset($_POST['country']) ? sanitize_text_field($_POST['country']) : 'All';
+// Match ?country= or the dropdown POST value to a real location.
+// Unknown values are ignored and the list stays on All.
+function pc_resolve_requested_country($countries) {
+  if (!is_array($countries)) {
+    return 'All';
+  }
+
+  $raw = '';
+  if (isset($_POST['country'])) {
+    $raw = sanitize_text_field(wp_unslash($_POST['country']));
+  } elseif (isset($_GET['country'])) {
+    $raw = sanitize_text_field(wp_unslash($_GET['country']));
+  }
+
+  $raw = trim($raw);
+  if ($raw === '' || strcasecmp($raw, 'All') === 0) {
+    return 'All';
+  }
+
+  foreach ($countries as $country) {
+    $name = trim((string) $country);
+    $left = function_exists('mb_strtolower') ? mb_strtolower($name, 'UTF-8') : strtolower($name);
+    $right = function_exists('mb_strtolower') ? mb_strtolower($raw, 'UTF-8') : strtolower($raw);
+    if ($left === $right) {
+      return $country;
+    }
+  }
+
+  return 'All';
+}
+
+function build_children_HTML($child_obj_array,$page,$countries,$selected_country = 'All') {
 
   ?>
     
@@ -86,7 +123,7 @@ function build_children_HTML($child_obj_array,$page,$countries) {
           // Check if the current country is the selected country and set the "selected" attribute
           $selected_attr = ($selected_country === $country) ? 'selected' : '';
           ?>
-          <option value="<?php echo $country; ?>" <?php echo $selected_attr; ?>><?php echo $country; ?></option>
+          <option value="<?php echo esc_attr($country); ?>" <?php echo $selected_attr; ?>><?php echo esc_html($country); ?></option>
       <?php endforeach; ?>
   </select>
   
@@ -97,14 +134,15 @@ function build_children_HTML($child_obj_array,$page,$countries) {
     <div class="container-grid row blog_columns-4 grid blog-style-standard">
 
 
-      <!-- Render child data within loop -->
-      <?php foreach ($child_obj_array as $child_obj) { ?>
-
-      <?php
-        write_child_card_HTML($child_obj);
-      ?>
-
-      <?php } // end for each loop for children ?> 
+      <?php if ($child_obj_array === null) { ?>
+        <p>Children are unavailable right now. Please try again later.</p>
+      <?php } elseif (!is_array($child_obj_array) || count($child_obj_array) === 0) { ?>
+        <p>No children to show.</p>
+      <?php } else { ?>
+        <?php foreach ($child_obj_array as $child_obj) { ?>
+          <?php write_child_card_HTML($child_obj); ?>
+        <?php } ?>
+      <?php } ?> 
   
     </div>
     </div>
@@ -116,18 +154,20 @@ function build_children_HTML($child_obj_array,$page,$countries) {
   <?php
     // Get total page count
     // Pass in the selected country from the dropdown about (set from _POST)
-    $total_pages = get_total_pages($selected_country);
+    $total_pages = ($child_obj_array === null) ? 0 : get_total_pages($selected_country);
   ?>
     <!-- Render Next/Previous page buttons -->
+    <?php if ($total_pages > 0) { ?>
     <div class="graphql-api-pagination">
       <?php if($page > 1) { ?>        
-        <button class="graphql-api-button wgl-button btn-size-sm" data-page="<?php echo $page - 1; ?>">Previous</button>
+        <button class="graphql-api-button wgl-button btn-size-sm" data-page="<?php echo intval($page - 1); ?>">Previous</button>
       <?php } ?>
       <?php if($page < $total_pages) { ?>
-        <button class="graphql-api-button wgl-button btn-size-sm" data-page="<?php echo $page + 1; ?>">Next</button>
+        <button class="graphql-api-button wgl-button btn-size-sm" data-page="<?php echo intval($page + 1); ?>">Next</button>
       <?php } ?> 
-      <?php echo "<p> </p><p>" . $page . " of " . $total_pages . "</p>"; ?> 
+      <p><?php echo intval($page); ?> of <?php echo intval($total_pages); ?></p>
     </div>
+    <?php } ?>
   <?php
 } //end build_children_HTML
 
@@ -153,15 +193,18 @@ function get_total_pages($country){
   $query_order = [ ];
   $query_response_attributes = 'location totalPagesAll totalPagesPubLocation';
   $response = $api->get_data($query_type,$query_where,$query_order,$query_response_attributes);
-
-  if ($country != "All") {
-    $total_pages = $response['data']['publicLocations'][0]['totalPagesPubLocation'];
-  } else {
-    $total_pages = $response['data']['publicLocations'][0]['totalPagesAll'];
+  $locations = pc_response_records($response, 'publicLocations');
+  if ($locations === null || !isset($locations[0]) || !is_array($locations[0])) {
+    return 0;
   }
 
-  // return [$total_pages, $countries];
-    return $total_pages;
+  if ($country != "All") {
+    $total_pages = $locations[0]['totalPagesPubLocation'] ?? 0;
+  } else {
+    $total_pages = $locations[0]['totalPagesAll'] ?? 0;
+  }
+
+  return intval($total_pages);
 }//end get_total_pages
 
 //Gets countries for filtering
@@ -176,21 +219,21 @@ function get_country_list(){
   $query_order = [ ];
   $query_response_attributes = 'location totalPagesAll totalPagesPubLocation';
   $response = $api->get_data($query_type,$query_where,$query_order,$query_response_attributes);
+  $locations = pc_response_records($response, 'publicLocations');
 
   // FUTURE TO DO:
   // Maybe add Number of children in country next to dropdown? not sure... 
   // There is some extra code in this function for that potentially.
 
-  // if ($country != "All") {
-  //   $total_pages = $response['data']['publicLocations'][0]['totalPagesPubLocation'];
-  // } else {
-  //   $total_pages = $response['data']['publicLocations'][0]['totalPagesAll'];
-  // }
-
   $countries = array();
+  if ($locations === null) {
+    return $countries;
+  }
 
-  foreach ($response['data']['publicLocations'] as $location) {
-    array_push($countries,$location["location"]);
+  foreach ($locations as $location) {
+    if (is_array($location) && isset($location['location']) && $location['location'] !== '') {
+      $countries[] = $location['location'];
+    }
   }
 
   // return [$total_pages, $countries];

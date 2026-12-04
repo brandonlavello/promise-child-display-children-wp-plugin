@@ -58,7 +58,19 @@ class Pc_API_Request {
         // Then use Setters to set child obj variables to data from API
         // If key does not exist for child, set default "" value to prevent errors.
         $response = json_decode(wp_remote_retrieve_body($request),true);
-        
+        if (!is_array($response)) {
+            return false;
+        }
+
         return $response;
     }
+}
+
+// Return the record list for a GraphQL field, or null when the request failed.
+function pc_response_records($response, $key) {
+    if (!is_array($response) || !isset($response['data'][$key]) || !is_array($response['data'][$key])) {
+        return null;
+    }
+
+    return $response['data'][$key];
 }

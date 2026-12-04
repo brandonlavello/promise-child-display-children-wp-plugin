@@ -1,4 +1,18 @@
 jQuery(document).ready(function ($) {
+    function updateCountryUrl(country) {
+        if (!window.history || !window.history.replaceState || typeof URL === 'undefined') {
+            return;
+        }
+
+        var url = new URL(window.location.href);
+        if (!country || country === 'All') {
+            url.searchParams.delete('country');
+        } else {
+            url.searchParams.set('country', country);
+        }
+        window.history.replaceState({}, '', url.toString());
+    }
+
     // Function to handle the AJAX request
     function fetchData(page, country) {
         $.ajax({
@@ -11,6 +25,7 @@ jQuery(document).ready(function ($) {
             },
             success: function (response) {
                 $('#graphql-api-container').html(response);
+                updateCountryUrl(country);
             },
         });
     }
